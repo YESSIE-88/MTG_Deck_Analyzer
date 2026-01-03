@@ -12,7 +12,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 
 # --- INSTALL PYTHON PACKAGES ---
-pip install langchain-community playwright bs4
+pip install langchain-community playwright bs4 PySide6
 
 # --- INSTALL BROWSER (Run once) ---
 playwright install chromium
