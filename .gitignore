@@ -1,0 +1,4 @@
+__pycache__/
+venv/
+scryfall_cache.json
+deck_analysis.json

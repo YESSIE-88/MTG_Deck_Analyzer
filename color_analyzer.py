@@ -4,6 +4,7 @@ import json
 import os
 import random
 import requests
+import tempfile
 import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 from collections import defaultdict
@@ -33,15 +34,41 @@ def log(msg):
         print(msg)
 
 # =========================
-# Load cache
+# Cache (atomic load/save)
 # =========================
 
-scryfall_cache = {}
+def load_cache(path=CACHE_FILE):
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "r") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            raise ValueError("cache root is not a dict")
+        return data
+    except (json.JSONDecodeError, ValueError, OSError) as e:
+        log(f"[CACHE] ⚠️  Corrupt cache ({e}); starting fresh")
+        return {}
 
-if os.path.exists(CACHE_FILE):
-    with open(CACHE_FILE, "r") as f:
-        scryfall_cache = json.load(f)
-    log(f"[CACHE] Loaded {len(scryfall_cache)} Scryfall cards")
+def save_cache(cache, path=CACHE_FILE):
+    """Atomically write cache: write to temp file in same dir, then replace."""
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, tmp_path = tempfile.mkstemp(dir=directory, prefix=".scryfall_cache.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(cache, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+scryfall_cache = load_cache()
+log(f"[CACHE] Loaded {len(scryfall_cache)} Scryfall cards")
 
 # =========================
 # Helper functions
@@ -195,8 +222,7 @@ def get_card_info(card_name: str, quantity: int = 1, set_code: Optional[str] = N
                                         data = card
                                         # Cache it with the original key
                                         scryfall_cache[cache_key] = data
-                                        with open(CACHE_FILE, "w") as f:
-                                            json.dump(scryfall_cache, f, indent=2)
+                                        save_cache(scryfall_cache)
                                         log(f"[SCRYFALL] ✅ Found PLST card via alternative search")
                                         time.sleep(SCRYFALL_DELAY)
                                         # Process the found card
@@ -209,9 +235,7 @@ def get_card_info(card_name: str, quantity: int = 1, set_code: Optional[str] = N
 
             data = r.json()
             scryfall_cache[cache_key] = data
-            
-            with open(CACHE_FILE, "w") as f:
-                json.dump(scryfall_cache, f, indent=2)
+            save_cache(scryfall_cache)
 
             time.sleep(SCRYFALL_DELAY)
         except requests.RequestException as e:
@@ -442,60 +466,62 @@ def display_summary(deck_data):
 
 def get_color_group_key(color_identity_str):
     """Group color identities into logical categories."""
-    # Sort the color string for consistent grouping
-    sorted_colors = ''.join(sorted(color_identity_str))
-    
-    # Define color groups
-    color_groups = {
-        'W': 'White',
-        'U': 'Blue',
-        'B': 'Black',
-        'R': 'Red',
-        'G': 'Green',
-        'Colorless': 'Colorless'
+    # Handle colorless BEFORE sorting letters
+    if color_identity_str in ("Colorless", "", None):
+        return "Colorless"
+
+    # Canonical order: W, U, B, R, G
+    order = "WUBRG"
+    sorted_colors = "".join(sorted(color_identity_str, key=order.index))
+
+    single = {
+        "W": "White",
+        "U": "Blue",
+        "B": "Black",
+        "R": "Red",
+        "G": "Green",
     }
-    
-    # Multi-color groups
-    if len(sorted_colors) >= 2:
-        # Group by combination
-        if sorted_colors == 'WU': return 'Azorius (WU)'
-        elif sorted_colors == 'UB': return 'Dimir (UB)'
-        elif sorted_colors == 'BR': return 'Rakdos (BR)'
-        elif sorted_colors == 'RG': return 'Gruul (RG)'
-        elif sorted_colors == 'GW': return 'Selesnya (GW)'
-        elif sorted_colors == 'WB': return 'Orzhov (WB)'
-        elif sorted_colors == 'BG': return 'Golgari (BG)'
-        elif sorted_colors == 'GU': return 'Simic (GU)'
-        elif sorted_colors == 'UR': return 'Izzet (UR)'
-        elif sorted_colors == 'RW': return 'Boros (RW)'
-        elif sorted_colors == 'WUB': return 'Esper (WUB)'
-        elif sorted_colors == 'UBR': return 'Grixis (UBR)'
-        elif sorted_colors == 'BRG': return 'Jund (BRG)'
-        elif sorted_colors == 'RGW': return 'Naya (RGW)'
-        elif sorted_colors == 'GWU': return 'Bant (GWU)'
-        elif sorted_colors == 'WUG': return 'Bant (GWU)'
-        elif sorted_colors == 'WUR': return 'Jeskai (WUR)'
-        elif sorted_colors == 'URG': return 'Temur (URG)'
-        elif sorted_colors == 'WRB': return 'Mardu (WRB)'
-        elif sorted_colors == 'WBG': return 'Abzan (WBG)'
-        elif sorted_colors == 'RUG': return 'Temur (RUG)'
-        elif sorted_colors == 'UBG': return 'Sultai (UBG)'
-        elif sorted_colors == 'WBR': return 'Mardu (WBR)'
-        elif sorted_colors == 'URW': return 'Jeskai (URW)'
-        elif sorted_colors == 'BGW': return 'Abzan (BGW)'
-        elif sorted_colors == 'RWB': return 'Mardu (RWB)'
-        elif sorted_colors == 'GUR': return 'Temur (GUR)'
-        elif sorted_colors == 'WUBR': return '4-Color (WUBR)'
-        elif sorted_colors == 'UBRG': return '4-Color (UBRG)'
-        elif sorted_colors == 'BRGW': return '4-Color (BRGW)'
-        elif sorted_colors == 'RGWU': return '4-Color (RGWU)'
-        elif sorted_colors == 'GWUB': return '4-Color (GWUB)'
-        elif sorted_colors == 'WUBRG': return '5-Color (WUBRG)'
-        else:
-            return f'{len(sorted_colors)}-Color ({sorted_colors.upper()})'
-    
-    # Single color or colorless
-    return color_groups.get(sorted_colors, sorted_colors)
+    if sorted_colors in single:
+        return single[sorted_colors]
+
+    # Two-color guilds — keys MUST be in canonical WUBRG order
+    guilds = {
+        "WU": "Azorius (WU)",
+        "WB": "Orzhov (WB)",
+        "WR": "Boros (RW)",     
+        "WG": "Selesnya (GW)",
+        "UB": "Dimir (UB)",
+        "UR": "Izzet (UR)",
+        "UG": "Simic (GU)",
+        "BR": "Rakdos (BR)",
+        "BG": "Golgari (BG)",
+        "RG": "Gruul (RG)",
+    }
+    if sorted_colors in guilds:
+        return guilds[sorted_colors]
+
+    # Three-color shards/wedges — keys MUST be in canonical WUBRG order
+    tri = {
+        "WUB": "Esper (WUB)",
+        "WUR": "Jeskai (WUR)",
+        "WUG": "Bant (GWU)",
+        "WBR": "Mardu (RWB)",
+        "WBG": "Abzan (WBG)",
+        "WRG": "Naya (RGW)",
+        "UBR": "Grixis (UBR)",
+        "UBG": "Sultai (UBG)",
+        "URG": "Temur (RGU)",
+        "BRG": "Jund (BRG)",
+    }
+    if sorted_colors in tri:
+        return tri[sorted_colors]
+
+    if len(sorted_colors) == 4:
+        return f"4-Color ({sorted_colors})"
+    if sorted_colors == "WUBRG":
+        return "5-Color (WUBRG)"
+    return f"{len(sorted_colors)}-Color ({sorted_colors})"
+
 
 def create_price_graph(deck_data):
     """Create a bar graph of card prices grouped by color identity."""
