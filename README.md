@@ -2,7 +2,7 @@ Script to Analyze the Price & Color Distribution of a magic the gathering deck,
 
 Uses the scryfall API
 
-Inout a Moxfield EDH deck into the my_deck.txt file
+Input a Moxfield EDH deck into the my_deck.txt file
 
 ## Setup
 
